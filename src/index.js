@@ -121,7 +121,7 @@ export default {
 
             // 路径前缀鉴权（可选）
             // 配置 SUB_STORE_FRONTEND_BACKEND_PATH = "/你的密码" 后
-            // 前端后端地址填: https://xxx.pages.dev/你的密码
+            // 前端后端地址填: https://xxx.workers.dev/你的密码
             // 管理 API 需要带前缀才能访问，分享链接（download/preview）不受影响
             //
             // 归一化处理 '/'、'/密码/'、'密码' 这几种会锁死部署的写法（详见
