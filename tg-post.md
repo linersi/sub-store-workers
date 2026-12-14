@@ -3,7 +3,7 @@ Sub-Store Workers
 把 Sub-Store 后端搬到了 Cloudflare，不用服务器，白嫖 CF 免费额度
 
 • 完整功能，和原版一样
-• Pages 部署，国内直连
+• Workers 部署，支持自定义域名
 • Cron 定时同步 Gist
 • 部署只需 6 步，README 有图文教程
 
