@@ -50,7 +50,7 @@
 | `esbuild.js` | **构建脚本**：4 个 esbuild 插件桥接 Workers 与上游源码；同时把上游 `createDynamicFunction` 替换为 QuickJS 沙箱执行（`SCRIPT_ENGINE=disabled` 可关闭）。开头会校验 `../Sub-Store` 的 HEAD 与 `.upstream-sha` 是否一致——本地不一致时警告（`--strict` 则失败），CI 下跳过（同步流程中不一致属正常，标记要到最后一步才更新） |
 | `.babelrc.js` | **测试用 Babel 配置**：`@/` 别名解析顺序与 esbuild 的 aliasPlugin 严格一致（Workers `src/` 优先 → 回退上游）。上游用的 `babel-plugin-relative-path-import` 在 Windows 下不做相对路径计算，故换成 `babel-plugin-module-resolver`，Linux/macOS/Windows 行为统一 |
 | `wrangler.toml` | Workers 部署配置：KV 绑定、Cron、环境变量（路径密码推荐改用 Worker Secret） |
-| `package.json` | 依赖与脚本（`test`、`deploy`、`deploy:pages`、`rotate-secret`、`rotate-secret:sh`） |
+| `package.json` | 依赖与脚本（`test`、`deploy`、`rotate-secret`、`rotate-secret:sh`） |
 
 ### 3.2.1 测试（`src/test/`）
 
@@ -199,10 +199,9 @@ createScriptFunction(script, name)
 3. **上游兼容性**：上游 Sub-Store 更新可能引入 Node-only API，需要构建时通过存根或适配处理
 4. **CPU 时限**：Workers 免费版 10ms CPU / 请求，复杂订阅处理可能超时。付费版默认 30s，可用 `wrangler.toml` 的 `limits.cpu_ms` 调至 300000（5 min）。注意这是 **CPU 时间不是墙钟时间**——墙钟时长本身不限，等待慢响应几乎不消耗 CPU；但 subrequest 存在未文档化的 ~90 秒截断，拉取订阅建议自行加 `AbortSignal.timeout()`
 5. **全局状态污染**：`globalThis.__workerEnv` 在并发请求间共享，理论上存在竞态
-6. **Pages 与 Workers 配置不互通**：`wrangler.toml` 的 `[vars]`/`[[kv_namespaces]]` 不影响 Pages 项目，需要在 Cloudflare Dashboard 单独绑定 KV 与设置 `SUB_STORE_FRONTEND_BACKEND_PATH`（建议设为 Pages Secret）。
-7. **`[vars]` 与 Worker Secret 同名冲突**：若同时存在，`wrangler deploy` 会用 `[vars]` 明文覆盖 Secret，破坏 CI Secret 管理流程；只用其中一种。
-8. **路径密码不可恢复**：Worker Secret 在 Dashboard 看不到原文，遗忘只能通过 `npm run rotate-secret` 重置。
-9. **`src/index.js` 是上游 `restful/index.js` 的手工 fork**（不是覆盖——它完全不 import 上游那个文件，自己重新注册全部路由）。上游给 `restful/index.js` 新增路由或中间件时，这边会**静默漏掉**；`SUB_STORE_FRONTEND_BACKEND_PATH` 支持 `/` 就是这个机制的第一次实际发作。同步后建议比对两侧的 `register*Routes` 列表（当前两侧各 17 个、一致）。
-10. **本地开发：仓库外的 `node_modules` 会污染裸模块解析**。上游源码里的 `import 'ip-address'` 这类裸模块名，在 `@babel/register` 下沿目录树向上查找，可能命中两个仓库之外的 `node_modules`（不同机器不同结果）。构建侧不受影响（esbuild 用 `nodePaths` 强制解析到本项目），但写测试时要注意，见 3.2.1 的注意事项。
-11. ~~**`ca-str` 证书指纹不可用**~~ —— **已修复**，见 3.1 的 `src/utils/rs.js`。原问题：`jsrsasign` 在 Workers 下必须存根，导致上游 `core/proxy-utils/index.js:1168` 的 `rs.generateFingerprint(caStr)` 抛 `TypeError: Cannot read properties of undefined (reading 'Util')`；而该调用点在 try 块**之外**（上面那个 try 只包了「读 CA 文件」），其调用方 `lastParse()` 的两个调用点（`:80`/`:90`）也没兜底 —— 所以一个带 `ca-str` 的节点会让**整条订阅解析失败**。
-12. **存根列表的改动必须实机验证**：`nodeStubPlugin` 的 stubs 列表决定哪些模块被替换成 Proxy 空实现。把某个模块从列表移出改为真实打包时，**esbuild 构建成功不代表能部署** —— Workers 对全局作用域有额外限制（禁止异步 IO、定时器、生成随机值），违规只在 `wrangler deploy` 的服务端校验或 `wrangler dev`（本地 workerd）阶段才暴露。改动存根列表后务必先跑 `npx wrangler dev` 确认能启动。
+6. **`[vars]` 与 Worker Secret 同名冲突**：若同时存在，`wrangler deploy` 会用 `[vars]` 明文覆盖 Secret，破坏 CI Secret 管理流程；只用其中一种。
+7. **路径密码不可恢复**：Worker Secret 在 Dashboard 看不到原文，遗忘只能通过 `npm run rotate-secret` 重置。
+8. **`src/index.js` 是上游 `restful/index.js` 的手工 fork**（不是覆盖——它完全不 import 上游那个文件，自己重新注册全部路由）。上游给 `restful/index.js` 新增路由或中间件时，这边会**静默漏掉**；`SUB_STORE_FRONTEND_BACKEND_PATH` 支持 `/` 就是这个机制的第一次实际发作。同步后建议比对两侧的 `register*Routes` 列表（当前两侧各 17 个、一致）。
+9. **本地开发：仓库外的 `node_modules` 会污染裸模块解析**。上游源码里的 `import 'ip-address'` 这类裸模块名，在 `@babel/register` 下沿目录树向上查找，可能命中两个仓库之外的 `node_modules`（不同机器不同结果）。构建侧不受影响（esbuild 用 `nodePaths` 强制解析到本项目），但写测试时要注意，见 3.2.1 的注意事项。
+10. ~~**`ca-str` 证书指纹不可用**~~ —— **已修复**，见 3.1 的 `src/utils/rs.js`。原问题：`jsrsasign` 在 Workers 下必须存根，导致上游 `core/proxy-utils/index.js:1168` 的 `rs.generateFingerprint(caStr)` 抛 `TypeError: Cannot read properties of undefined (reading 'Util')`；而该调用点在 try 块**之外**（上面那个 try 只包了「读 CA 文件」），其调用方 `lastParse()` 的两个调用点（`:80`/`:90`）也没兜底 —— 所以一个带 `ca-str` 的节点会让**整条订阅解析失败**。
+11. **存根列表的改动必须实机验证**：`nodeStubPlugin` 的 stubs 列表决定哪些模块被替换成 Proxy 空实现。把某个模块从列表移出改为真实打包时，**esbuild 构建成功不代表能部署** —— Workers 对全局作用域有额外限制（禁止异步 IO、定时器、生成随机值），违规只在 `wrangler deploy` 的服务端校验或 `wrangler dev`（本地 workerd）阶段才暴露。改动存根列表后务必先跑 `npx wrangler dev` 确认能启动。
