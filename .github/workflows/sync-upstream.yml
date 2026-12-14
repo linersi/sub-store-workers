@@ -15,24 +15,22 @@ concurrency:
   group: sync-upstream
   cancel-in-progress: false
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 jobs:
   sync:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
 
     steps:
       - name: Checkout sub-store-workers
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: sub-store-workers
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Checkout Sub-Store (upstream)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: sub-store-org/Sub-Store
           path: Sub-Store
@@ -73,7 +71,7 @@ jobs:
 
       - name: Setup Node
         if: steps.check.outputs.needed == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'npm'
@@ -170,7 +168,7 @@ jobs:
           cat > wrangler.toml <<'TOML'
           name = "sub-store-workers"
           main = "dist/worker.js"
-          compatibility_date = "2024-09-23"
+          compatibility_date = "2026-12-01"
           compatibility_flags = ["nodejs_compat"]
 
           [[kv_namespaces]]
