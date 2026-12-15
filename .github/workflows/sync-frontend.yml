@@ -1,0 +1,113 @@
+name: Sync Sub-Store Front-End
+
+on:
+  schedule:
+    # 每天 UTC 16:30 = 北京 00:30（在后端同步之后）
+    - cron: '30 16 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: '强制部署（即使无更新）'
+        required: false
+        default: 'false'
+
+concurrency:
+  group: sync-frontend
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout sub-store-workers
+        uses: actions/checkout@v7
+
+      - name: Get latest front-end release
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            https://api.github.com/repos/sub-store-org/Sub-Store-Front-End/releases/latest \
+            | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'])")
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Latest front-end release: $TAG"
+
+      - name: Read last deployed version
+        id: last
+        run: |
+          if [ -f .frontend-version ]; then
+            LAST=$(cat .frontend-version)
+          else
+            LAST="none"
+          fi
+          echo "tag=$LAST" >> "$GITHUB_OUTPUT"
+          echo "Last deployed: $LAST"
+
+      - name: Check if update needed
+        id: check
+        run: |
+          if [ "${{ steps.latest.outputs.tag }}" = "${{ steps.last.outputs.tag }}" ] && [ "${{ inputs.force }}" != "true" ]; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            echo "No update needed"
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+            echo "Update needed"
+          fi
+
+      - name: Download front-end dist
+        if: steps.check.outputs.needed == 'true'
+        run: |
+          curl -fsSL -o dist.zip \
+            "https://github.com/sub-store-org/Sub-Store-Front-End/releases/download/${{ steps.latest.outputs.tag }}/dist.zip"
+          unzip -q dist.zip
+          # dist.zip 内含一层 dist/ 目录，部署内层内容，index.html 必须在根目录
+          test -f dist/index.html
+          grep -q "${{ steps.latest.outputs.tag }}" dist/index.html
+          echo "dist ready: $(find dist -type f | wc -l) files"
+
+      - name: Setup Node
+        if: steps.check.outputs.needed == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Deploy to Cloudflare Pages
+        if: steps.check.outputs.needed == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx -y wrangler@4 pages deploy dist \
+            --project-name=sub-store-frontend \
+            --branch=main \
+            --commit-dirty=true
+
+      - name: Health check
+        if: steps.check.outputs.needed == 'true'
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsSL "https://sub.lune.asso.eu.org/?t=$(date +%s)" | grep -q "${{ steps.latest.outputs.tag }}"; then
+              echo "Front-end ${{ steps.latest.outputs.tag }} is live"
+              exit 0
+            fi
+            echo "Waiting for propagation ($i/12)..."
+            sleep 10
+          done
+          echo "Health check failed: version ${{ steps.latest.outputs.tag }} not seen on sub.lune.asso.eu.org"
+          exit 1
+
+      - name: Update deployed version marker
+        if: steps.check.outputs.needed == 'true'
+        run: |
+          echo "${{ steps.latest.outputs.tag }}" > .frontend-version
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .frontend-version
+          git commit -m "chore(frontend): sync front-end ${{ steps.latest.outputs.tag }}"
+          git pull --rebase origin main
+          git push
