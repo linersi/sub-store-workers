@@ -2,8 +2,8 @@ name: Sync Upstream Sub-Store
 
 on:
   schedule:
-    # 每天 UTC 16:00 = 北京 00:00
-    - cron: '0 16 * * *'
+    # 每天 UTC 16:23 = 北京 00:23（避开整点，降低 GitHub 定时延迟/丢弃）
+    - cron: '23 16 * * *'
   workflow_dispatch:
     inputs:
       force:
