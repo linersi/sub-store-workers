@@ -237,21 +237,33 @@ const peggyPrecompilePlugin = {
                         format: 'commonjs',
                     });
 
-                    // 构建替代模块
-                    const contents = `
-let parser;
-export default function getParser() {
-    if (!parser) {
-        parser = (function() {
-            var module = { exports: {} };
-            var exports = module.exports;
-            ${parserSource}
-            return module.exports;
-        })();
-    }
-    return parser;
-}
+                    // 保留原始模块，只把运行时 peggy.generate(grammars)
+                    // 换成构建期预编译的解析器。不能整模块替换：原始文件
+                    // 还包含 import、具名导出（如 loon.js 的
+                    // setLoonInterfaceOption，上游 2.44.52 新增）和
+                    // parse 时传入的 options 回调，替换掉会丢导出导致
+                    // 构建失败，或丢 options 导致运行时报错。
+                    if (!source.includes('peggy.generate(grammars)')) {
+                        console.warn(
+                            `[peggy-precompile] No peggy.generate(grammars) in ${args.path}`,
+                        );
+                        return null;
+                    }
+                    const precompiled = `
+const __precompiledParser = (function() {
+    var module = { exports: {} };
+    var exports = module.exports;
+    ${parserSource}
+    return module.exports;
+})();
 `;
+                    const contents = source
+                        .replace(/import peggy from 'peggy';\n/, '')
+                        .replace(grammarMatch[0], () => precompiled)
+                        .replace(
+                            'peggy.generate(grammars)',
+                            '__precompiledParser',
+                        );
                     console.log(
                         `[peggy-precompile] Pre-compiled: ${path.basename(args.path)}`,
                     );
