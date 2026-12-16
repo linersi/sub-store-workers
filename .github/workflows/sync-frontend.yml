@@ -2,8 +2,8 @@ name: Sync Sub-Store Front-End
 
 on:
   schedule:
-    # 每天 UTC 16:30 = 北京 00:30（在后端同步之后）
-    - cron: '30 16 * * *'
+    # 每天 UTC 16:37 = 北京 00:37（在后端同步之后，避开半点）
+    - cron: '37 16 * * *'
   workflow_dispatch:
     inputs:
       force:
