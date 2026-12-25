@@ -37,9 +37,8 @@ import {
     stripBackendPath,
 } from '@/utils/backend-path';
 
-// CORS 响应头。集中在一处，便于后续从 '*' 收紧为白名单时单点修改
-// （上游 2.38.x 起默认已不再是 '*'，见 ../Sub-Store/backend/src/utils/cors.js）
-const CORS_HEADERS = { 'Access-Control-Allow-Origin': '*' };
+// CORS 白名单（自有前端 + 上游默认四项），见 @/utils/cors-whitelist
+import { corsHeaders } from '@/utils/cors-whitelist';
 
 /**
  * 统一构造 `{ status: 'failed', message }` 形态的 JSON 失败响应。
@@ -48,10 +47,10 @@ const CORS_HEADERS = { 'Access-Control-Allow-Origin': '*' };
  * @param {string} message - 失败原因
  * @returns {Response}
  */
-function jsonFailure(status, message) {
+function jsonFailure(status, message, request) {
     return new Response(JSON.stringify({ status: 'failed', message }), {
         status,
-        headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+        headers: { 'Content-Type': 'application/json', ...corsHeaders(request) },
     });
 }
 
@@ -108,7 +107,7 @@ export default {
             if (request.method === 'OPTIONS') {
                 return new Response(null, {
                     headers: {
-                        ...CORS_HEADERS,
+                        ...corsHeaders(request),
                         'Access-Control-Allow-Methods': '*',
                         'Access-Control-Allow-Headers': '*',
                         'Access-Control-Max-Age': '86400',
@@ -139,7 +138,7 @@ export default {
             if (backendPath) {
                 if (!isPublicPath && pathname.startsWith('/api/')) {
                     // 直接访问 /api/* 没带前缀，拒绝
-                    return jsonFailure(401, 'Unauthorized');
+                    return jsonFailure(401, 'Unauthorized', request);
                 }
                 if (pathname === backendPath) {
                     // 精确匹配前缀，重定向到带 / 的路径
@@ -147,7 +146,7 @@ export default {
                         status: 302,
                         headers: {
                             'Location': new URL(backendPath + '/', request.url).toString(),
-                            ...CORS_HEADERS,
+                            ...corsHeaders(request),
                         },
                     });
                 }
@@ -180,12 +179,12 @@ export default {
             // 所有 /share/ 请求都必须携带有效 token，未分享的订阅/文件不可直接访问
             if (pathname.startsWith('/share/')) {
                 if (request.method.toUpperCase() !== 'GET') {
-                    return jsonFailure(405, 'Method not allowed');
+                    return jsonFailure(405, 'Method not allowed', request);
                 }
                 const tokenValue = url.searchParams.get('token');
                 if (!tokenValue) {
                     // 未提供 token，拒绝访问
-                    return jsonFailure(403, 'Share token is required');
+                    return jsonFailure(403, 'Share token is required', request);
                 }
                 const decodedPathname = decodeURIComponent(pathname);
                 const shareToken = consumeShareToken({
@@ -202,7 +201,7 @@ export default {
                         fakeUrl.searchParams.set('_fakeNode', 'true');
                         request = new Request(fakeUrl.toString(), request);
                     } else {
-                        return jsonFailure(404, 'Invalid or expired share token');
+                        return jsonFailure(404, 'Invalid or expired share token', request);
                     }
                 }
                 // token 有效，继续正常路由
@@ -229,7 +228,7 @@ export default {
             console.error(`Unhandled error: ${e.message}\n${e.stack}`);
             // 出错也尝试回写
             flushPending(ctx);
-            return jsonFailure(500, 'Internal Server Error');
+            return jsonFailure(500, 'Internal Server Error', request);
         }
     },
 };

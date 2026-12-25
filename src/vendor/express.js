@@ -1,11 +1,11 @@
 /** Sub-Store Workers Express 适配层 */
 
 import { ENV } from './open-api';
+import { corsHeaders } from '../utils/cors-whitelist';
 
 export default function express({ substore: $ }) {
     const DEFAULT_HEADERS = {
         'Content-Type': 'text/plain;charset=UTF-8',
-        'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'POST,GET,OPTIONS,PATCH,PUT,DELETE',
         'Access-Control-Allow-Headers':
             'Origin, X-Requested-With, Content-Type, Accept',
@@ -114,7 +114,8 @@ export default function express({ substore: $ }) {
             responseResolve = resolve;
         });
 
-        const resHeaders = { ...DEFAULT_HEADERS };
+        const cors = corsHeaders(request);
+        const resHeaders = { ...DEFAULT_HEADERS, ...cors };
         let resStatusCode = 200;
 
         const res = {
@@ -199,6 +200,7 @@ export default function express({ substore: $ }) {
                             status: 500,
                             headers: {
                                 ...DEFAULT_HEADERS,
+                                ...cors,
                                 'Content-Type': 'application/json;charset=UTF-8',
                             },
                         },
@@ -219,6 +221,7 @@ export default function express({ substore: $ }) {
                         status: 404,
                         headers: {
                             ...DEFAULT_HEADERS,
+                            ...cors,
                             'Content-Type': 'application/json;charset=UTF-8',
                         },
                     },
