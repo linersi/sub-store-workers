@@ -240,7 +240,12 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add .upstream-sha
           git commit -m "chore: sync upstream to ${{ steps.upstream.outputs.version }} [skip ci]" || exit 0
-          git push
+          pushed=false
+          for i in 1 2 3; do
+            if git pull --rebase origin main && git push; then pushed=true; break; fi
+            sleep 5
+          done
+          [ "$pushed" = true ]
 
       - name: Bark notify success
         if: steps.check.outputs.needed == 'true' && success() && env.BARK_KEY != ''
