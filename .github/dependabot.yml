@@ -1,0 +1,28 @@
+version: 2
+updates:
+  # npm 依赖：每月检查一次，minor/patch 合并成一个 PR，避免刷屏
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    groups:
+      minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # 上游 Sub-Store 仍在用旧大版本，强制升级可能弄坏每日同步（2026-12-14 已确认不升）
+      - dependency-name: "peggy"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "nanoid"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@babel/*"
+        update-types: ["version-update:semver-major"]
+
+  # GitHub Actions 版本（checkout / setup-node）：每月检查一次
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 2
